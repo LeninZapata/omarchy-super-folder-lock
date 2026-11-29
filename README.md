@@ -56,7 +56,7 @@ password and gives you back a normal folder. Only then does it leave the list: n
 While locked, a folder of either type can be **Not shown** (it disappears from its place) or
 **Shown, empty** (it stays there with nothing inside).
 
-<p align="center"><img src="docs/screenshots/form.png" alt="The new folder form: folder, lock type, how it looks when locked, password, automatic locking rules and whether it is shown after unlocking" width="640"></p>
+<p align="center"><img src="docs/screenshots/form.png" alt="The new folder form: folder, lock type, how it looks when locked, password, automatic locking rules, closing what it opened after locking, and whether it is shown after unlocking" width="640"></p>
 
 ## What it does
 
@@ -149,7 +149,7 @@ Double-click to open works with Files (Nautilus).
 
 The rules apply to every folder left on **Default**:
 
-<p align="center"><img src="docs/screenshots/settings.png" alt="The settings page: general options, default rules, when opening and this window" width="640"></p>
+<p align="center"><img src="docs/screenshots/settings.png" alt="The settings page: general options, default rules, after locking, when opening and this window" width="640"></p>
 
 | Setting | Default | |
 |---|---|---|
