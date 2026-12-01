@@ -2,6 +2,11 @@
 
 > What changed, by version (newest first; the last 10 are kept).
 
+## 0.2.4 - 2026-12-01 15:12
+---
+- [update] A rule left on "Default" says what the default is, next to its buttons (for example "Default: Yes · 10 min")
+- [fix] A rule set to "Yes" without its own time shows and starts from the default time in the settings, not a fixed one
+
 ## 0.2.3 - 2026-11-28 10:29
 ---
 - [fix] Files windows open in a subfolder of a folder that locks now reload too; before, they kept showing its files until F5

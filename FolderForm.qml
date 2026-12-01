@@ -38,14 +38,14 @@ Item {
   readonly property var idleSteps: [60, 120, 300, 600, 900, 1200, 1800, 2700, 3600, 5400, 7200]
   readonly property var maxSteps: [300, 600, 900, 1800, 2700, 3600, 5400, 7200, 10800, 14400, 28800, 43200, 86400]
   function stepMax(dir) {
-    var cur = rules.maxOpenSeconds || 3600
+    var cur = rules.maxOpenSeconds || defs.maxOpenSeconds || 3600
     var i = maxSteps.indexOf(cur)
     if (i === -1) i = 5
     setRule("maxOpenSeconds", maxSteps[Math.max(0, Math.min(maxSteps.length - 1, i + dir))])
   }
   readonly property var closeSteps: [60, 300, 600, 900, 1800, 2700, 3600, 7200, 14400, 28800, 86400]
   function stepClose(dir) {
-    var cur = rules.closeAppsSeconds || 1800
+    var cur = rules.closeAppsSeconds || defs.closeAppsSeconds || 1800
     var i = closeSteps.indexOf(cur)
     if (i === -1) i = 4
     setRule("closeAppsSeconds", closeSteps[Math.max(0, Math.min(closeSteps.length - 1, i + dir))])
@@ -53,6 +53,13 @@ Item {
   function fmtMin(sec) { return sec >= 3600 && sec % 3600 === 0 ? t("form.hours").arg(sec / 3600) : t("form.minutes").arg(Math.round(sec / 60)) }
 
   function t(k) { return win ? win.t(k) : k }
+
+  // Valor por defecto de una regla (ajustes ⚙), en texto: «Sí · 10 min», «No».
+  readonly property var defs: win && win.settings ? win.settings.defaults : ({})
+  function defaultText(ruleKey, secKey) {
+    var on = defs[ruleKey] === "on"
+    return t(on ? "rule.on" : "rule.off") + (on && secKey && defs[secKey] ? " · " + fmtMin(defs[secKey]) : "")
+  }
 
   function loadEdit(f) {
     reset()
@@ -134,7 +141,7 @@ Item {
   }
 
   function stepIdle(dir) {
-    var cur = rules.idleSeconds || 600
+    var cur = rules.idleSeconds || defs.idleSeconds || 600
     var i = idleSteps.indexOf(cur)
     if (i === -1) i = 3
     setRule("idleSeconds", idleSteps[Math.max(0, Math.min(idleSteps.length - 1, i + dir))])
@@ -214,10 +221,13 @@ Item {
     Item { id: inner; anchors.fill: parent; anchors.leftMargin: Style.space(10); anchors.rightMargin: Style.space(10) }
   }
 
-  // inherit / off / on de una regla
+  // inherit / off / on de una regla. En «General» no se sabía qué valía: se escribe al lado,
+  // atenuado y en el hueco del −/+, el valor de los ajustes (como Super Keyboard Lock; Lenin,
+  // 2026-12-01). Al lado y no debajo: el formulario de crear ya llena la ventana.
   component RuleRow: Row {
     id: rr
     property string ruleKey: ""
+    property string secKey: ""
     property string label: ""
     spacing: Style.space(6)
     Label { text: rr.label; width: Style.space(270) }
@@ -231,6 +241,16 @@ Item {
         fontFamily: form.win.fontFamily
         onClicked: form.setRule(rr.ruleKey, modelData)
       }
+    }
+    Text {
+      visible: form.rules[rr.ruleKey] === "inherit"
+      leftPadding: Style.space(6)
+      anchors.verticalCenter: parent.verticalCenter
+      textFormat: Text.PlainText
+      text: form.t("rule.defaultIs").replace("%1", form.defaultText(rr.ruleKey, rr.secKey))
+      color: form.win.mutedFg
+      font.family: form.win.fontFamily
+      font.pixelSize: Style.font.caption
     }
   }
 
@@ -398,7 +418,7 @@ Item {
 
     Row {
       spacing: Style.space(12)
-      RuleRow { ruleKey: "idleLock"; label: form.t("rule.idle") }
+      RuleRow { ruleKey: "idleLock"; secKey: "idleSeconds"; label: form.t("rule.idle") }
       Row {
         spacing: Style.space(4)
         visible: form.rules.idleLock === "on"
@@ -409,7 +429,7 @@ Item {
           width: Style.space(64)
           horizontalAlignment: Text.AlignHCenter
           textFormat: Text.PlainText
-          text: form.t("form.minutes").arg(Math.round((form.rules.idleSeconds || 600) / 60))
+          text: form.fmtMin(form.rules.idleSeconds || form.defs.idleSeconds || 600)
           color: form.win.fg
           font.family: form.win.fontFamily
           font.pixelSize: Style.font.body
@@ -419,7 +439,7 @@ Item {
     }
     Row {
       spacing: Style.space(12)
-      RuleRow { ruleKey: "maxOpenLock"; label: form.t("rule.maxOpen") }
+      RuleRow { ruleKey: "maxOpenLock"; secKey: "maxOpenSeconds"; label: form.t("rule.maxOpen") }
       Row {
         spacing: Style.space(4)
         visible: form.rules.maxOpenLock === "on"
@@ -430,7 +450,7 @@ Item {
           width: Style.space(64)
           horizontalAlignment: Text.AlignHCenter
           textFormat: Text.PlainText
-          text: form.fmtMin(form.rules.maxOpenSeconds || 3600)
+          text: form.fmtMin(form.rules.maxOpenSeconds || form.defs.maxOpenSeconds || 3600)
           color: form.win.fg
           font.family: form.win.fontFamily
           font.pixelSize: Style.font.body
@@ -453,7 +473,7 @@ Item {
     }
     Row {
       spacing: Style.space(12)
-      RuleRow { ruleKey: "closeApps"; label: form.t("rule.closeApps") }
+      RuleRow { ruleKey: "closeApps"; secKey: "closeAppsSeconds"; label: form.t("rule.closeApps") }
       Row {
         spacing: Style.space(4)
         visible: form.rules.closeApps === "on"
@@ -464,7 +484,7 @@ Item {
           width: Style.space(64)
           horizontalAlignment: Text.AlignHCenter
           textFormat: Text.PlainText
-          text: form.fmtMin(form.rules.closeAppsSeconds || 1800)
+          text: form.fmtMin(form.rules.closeAppsSeconds || form.defs.closeAppsSeconds || 1800)
           color: form.win.fg
           font.family: form.win.fontFamily
           font.pixelSize: Style.font.body
