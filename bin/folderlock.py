@@ -57,6 +57,9 @@ import time
 import urllib.parse
 import zlib
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import folio  # noqa: E402  (mismo directorio; -I no lo añade solo)
+
 HEADER = "SFLDB 1 — do not edit; managed by Super Folder Lock"
 ID_RE = re.compile(r"^[0-9a-f]{16}$")
 
@@ -147,6 +150,11 @@ def run_dir():
 
 def mount_file(fid):
     return os.path.join(run_dir(), "mount-%s.json" % fid)
+
+
+def folio_file(fid):
+    """Las ventanas de Files (Folio) que mostraban la cifrada al bloquearla (bin/folio.py)."""
+    return os.path.join(run_dir(), "folio-%s.json" % fid)
 
 
 def ensure_dir(path):
@@ -463,7 +471,8 @@ def unmount_now(path):
         subprocess.run(["fusermount3", "-u", "-z", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-RULE_KEYS = ("idleLock", "workspaceLock", "screenLock", "openInFileManager", "maxOpenLock", "closeApps")
+RULE_KEYS = ("idleLock", "workspaceLock", "screenLock", "openInFileManager", "maxOpenLock", "closeApps", "idleSwitch")
+RULE_NUMBERS = ("idleSeconds", "maxOpenSeconds", "closeAppsSeconds", "idleSwitchSeconds", "idleSwitchWorkspace")
 MIN_KEY = 5
 
 
@@ -477,6 +486,10 @@ def clean_rules(raw):
     out["maxOpenSeconds"] = mx if isinstance(mx, int) and not isinstance(mx, bool) and 300 <= mx <= 86400 else None
     ca = raw.get("closeAppsSeconds")
     out["closeAppsSeconds"] = ca if isinstance(ca, int) and not isinstance(ca, bool) and 60 <= ca <= 86400 else None
+    sw = raw.get("idleSwitchSeconds")
+    out["idleSwitchSeconds"] = sw if isinstance(sw, int) and not isinstance(sw, bool) and 60 <= sw <= 7200 else None
+    ws = raw.get("idleSwitchWorkspace")
+    out["idleSwitchWorkspace"] = ws if isinstance(ws, int) and not isinstance(ws, bool) and 1 <= ws <= 10 else None
     return out
 
 
@@ -717,6 +730,9 @@ def hide_lock(fid, f):
     except OSError:
         remove_empty_dir(store)
         raise Fail("lock.failed")
+    # Files (Folio) vigila la carpeta movida, no su ruta: se le avisa antes de cerrar el almacén
+    # y relee la ruta (ya no existe, o vacía). Nautilus, con el F5 de refresh_files.
+    folio.reload(os.path.join(store, "data"))
     shut(store)
     hide_settle(fid, f)
     clean_thumbnails(path)
@@ -765,17 +781,21 @@ def hide_unlock(fid, f, key):
     if not key_ok(f.get("auth") or {}, key):
         raise Fail("key.wrong")
     already = hide_open(fid, f)
-    rescued = 0
+    rescued = shown = 0
     if not already:
         if not hide_locked(hide_store(fid, f)):
             raise Fail(hide_missing(fid, f))
+        # Las ventanas de Files (Folio) en la carpeta vacía del modo visible la pierden: se borra
+        # para devolver la de verdad. Esas se vuelven a abrir; las demás la vigilan y se recargan.
+        stale = folio.watchers(f["path"]) if os.path.isdir(f["path"]) else []
         rescued = hide_reveal(fid, f)
+        shown = folio.reload(f["path"]) + folio.reopen(stale, f["path"])
     else:
         rescued = bring_strays(fid, f["path"])
     # La necesita el vigía (bloquea si muere el shell) y `holders`.
     write_atomic(mount_file(fid), json.dumps({"id": fid, "type": "hide", "mountPoint": f["path"],
                                               "mountedAt": time.strftime("%Y-%m-%dT%H:%M:%S%z")}) + "\n")
-    return {"id": fid, "path": f["path"], "already": already, "rescued": rescued}
+    return {"id": fid, "path": f["path"], "already": already, "rescued": rescued, "shown": shown > 0}
 
 
 def hide_init(reg, meta, key):
@@ -902,12 +922,12 @@ def cmd_holders(args):
 # Una imagen abierta desde la carpeta seguía en pantalla horas después de bloquearla. Al bloquear
 # (con la regla closeApps) se apunta qué programas usaban algo de dentro; pasado el plazo, el
 # servicio pide `closeapps` y se cierran sus ventanas. Solo programas con ventana propia: un
-# indexador o un `less` en una terminal no se tocan. Files no (se recarga con F5).
+# indexador o un `less` en una terminal no se tocan. Files (Nautilus o Folio) no: se recarga.
 CLOSE_RE = re.compile(r"^close-([0-9a-f]{16})\.json$")
 CLOSE_MAX_SECONDS = 86400
 CLOSE_GRACE_SECONDS = 5.0
-KEEP_COMMS = ("nautilus", "quickshell", "qs", ".quickshell-wra", "gocryptfs")
-KEEP_CLASSES = ("org.gnome.nautilus", "nautilus")
+KEEP_COMMS = ("nautilus", "folio", "quickshell", "qs", ".quickshell-wra", "gocryptfs")
+KEEP_CLASSES = ("org.gnome.nautilus", "nautilus", "folio", "folio-chooser")
 MIN_TITLE_NAME = 3
 
 
@@ -1271,7 +1291,7 @@ def cmd_info(args):
     fid = args[0] if args else ""
     f = get_folder(fid)
     out = {"id": fid, "name": f.get("name", ""), "mode": f.get("mode", "hidden"), "type": f.get("type", "encrypt")}
-    out.update({k: f.get(k) for k in RULE_KEYS + ("idleSeconds", "maxOpenSeconds", "closeAppsSeconds")})  # reglas, nunca la ruta
+    out.update({k: f.get(k) for k in RULE_KEYS + RULE_NUMBERS})  # reglas, nunca la ruta
     return out
 
 
@@ -1591,6 +1611,18 @@ def cmd_unlock(args):
             raise Fail("recovery.invalid")
     cmd = ["gocryptfs", "-q", "-masterkey=stdin", vault_dir(fid), path] if recovery else \
         ["gocryptfs", "-q", "-passfile", "/dev/stdin", vault_dir(fid), path]
+    # Una ventana de Files (Folio) en la carpeta vacía vigila la de debajo del montaje: para
+    # avisarla luego hace falta tenerla abierta antes de montar encima.
+    stale = folio.watchers(path)
+    under = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC) if stale else None
+    try:
+        return mount_vault(fid, path, cmd, key, recovery, created, strays, under, len(stale))
+    finally:
+        if under is not None:
+            os.close(under)
+
+
+def mount_vault(fid, path, cmd, key, recovery, created, strays, under, stale):
     proc = subprocess.Popen(
         cmd,
         stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -1625,6 +1657,16 @@ def cmd_unlock(args):
     except OSError:
         pass
     rescued = bring_strays(fid, path)
+    # Files (Folio): la que estaba en la carpeta vacía se recarga; las que la mostraban abierta
+    # al bloquearla dejaron de vigilarla al desmontar y se vuelven a abrir.
+    shown = 0
+    if under is not None:
+        try:
+            os.fchmod(under, stat.S_IMODE(os.fstat(under).st_mode))
+            shown += stale
+        except OSError:
+            pass
+    shown += folio.reopen(folio.noted(folio_file(fid)), path)
     write_atomic(mount_file(fid), json.dumps({
         "id": fid,
         "pid": pid,
@@ -1632,7 +1674,7 @@ def cmd_unlock(args):
         "mountPoint": path,
         "mountedAt": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
     }) + "\n")
-    return {"id": fid, "path": path, "already": False, "rescued": rescued}
+    return {"id": fid, "path": path, "already": False, "rescued": rescued, "shown": shown > 0}
 
 
 def set_strays_aside(fid, path):
@@ -1713,6 +1755,9 @@ def finish_lock(fid, info):
         subprocess.run(["fusermount3", "-u", "-z", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if path and path not in mounted_points():
         settle_locked_path(fid, path)
+        # Una ventana de Files (Folio) que vigilaba la carpeta de debajo (se abrió vacía y se
+        # recargó al montar) no se entera de que se desmonta: se le avisa para que relea.
+        folio.touch(path)
         clean_thumbnails(path)
         clean_recent(path)
         refresh_files(path)
@@ -1748,6 +1793,10 @@ def cmd_lock_now(fid, f):
     pid = info.get("pid")
     if isinstance(pid, int) and pid_start_time(pid) == info.get("pidStartTime"):
         was_open = True
+        mounted = info.get("mountPoint")
+        if mounted and mounted in mounted_points():
+            ensure_dir(run_dir())
+            folio.note(folio_file(fid), mounted)
         try:
             os.kill(pid, signal.SIGTERM)
         except ProcessLookupError:

@@ -161,6 +161,12 @@ Item {
       if (root.openIds.indexOf(id) === -1) root.openIds = root.openIds.concat([id])
       root.startWatchdog()
       if (fromCard) {
+        // Files (Folio): el auxiliar ya la recargó o la volvió a abrir en su sitio (`shown`).
+        if (r.data.shown) {
+          root.refreshFiles(r.data.path, false)
+          root.closeWindow()
+          return
+        }
         // Nautilus sigue enseñando la carpeta vacía de debajo: se cierra esa ventana y se
         // abre otra ya con el contenido (las demás que la mostraban se refrescan).
         if (root.cardAddress !== "")
@@ -172,7 +178,8 @@ Item {
       // H3: abrir en el gestor y cerrar la ventana (y con ella la puerta); si la regla
       // dice que no, la ventana se queda.
       if (root.eff(rules).openInFileManager) {
-        root.refreshFiles(r.data.path, true)
+        // `shown`: una ventana de Files (Folio) ya la enseña; no se abre otra.
+        root.refreshFiles(r.data.path, !r.data.shown)
         root.closeWindow()
       } else {
         root.refreshFiles(r.data.path, false)
@@ -327,7 +334,8 @@ Item {
     return { idleLock: f.idleLock, idleSeconds: f.idleSeconds, workspaceLock: f.workspaceLock,
              screenLock: f.screenLock, openInFileManager: f.openInFileManager,
              maxOpenLock: f.maxOpenLock, maxOpenSeconds: f.maxOpenSeconds,
-             closeApps: f.closeApps, closeAppsSeconds: f.closeAppsSeconds }
+             closeApps: f.closeApps, closeAppsSeconds: f.closeAppsSeconds,
+             idleSwitch: f.idleSwitch, idleSwitchSeconds: f.idleSwitchSeconds, idleSwitchWorkspace: f.idleSwitchWorkspace }
   }
   function eff(rules) { return Settings.effective(settings, rules) }
 
@@ -428,21 +436,39 @@ Item {
 
   // Inactividad del equipo: IdleMonitor avisa al primer minuto quieto (el plazo mínimo);
   // desde ahí se cuenta y cada carpeta se bloquea al cumplir el suyo. Ignora inhibidores.
+  // La regla idleSwitch (2026-12-07) usa el mismo reloj: su plan se apunta al quedarse quieto y
+  // sigue vigilándose aunque la carpeta ya se haya bloqueado en ese rato (ver Core.switchPlan).
   readonly property var idleTargets: Core.idleTargets(openFolders, eff)
-  readonly property bool idleWatch: idleTargets.length > 0
+  readonly property bool idleWatch: idleTargets.length > 0 || Core.switchPlan(openFolders, eff).length > 0 || switchPending.length > 0
   property double idleSince: 0
+  property var switchPending: []
   IdleMonitor {
     enabled: root.idleWatch
     timeout: Settings.IDLE_MIN
     respectInhibitors: false
-    onIsIdleChanged: root.idleSince = isIdle ? Date.now() - Settings.IDLE_MIN * 1000 : 0
+    onIsIdleChanged: {
+      root.idleSince = isIdle ? Date.now() - Settings.IDLE_MIN * 1000 : 0
+      root.switchPending = isIdle ? Core.switchPlan(root.openFolders, root.eff) : []
+    }
   }
   Timer {
     interval: 5000
     repeat: true
     triggeredOnStart: true
     running: root.idleWatch && root.idleSince > 0
-    onTriggered: root.lockAuto(Core.idleDue(root.openFolders, root.eff, Date.now() - root.idleSince), "idle")
+    onTriggered: {
+      var idleMs = Date.now() - root.idleSince
+      // Primero el cambio de workspace: así, si además se bloquea, ya no está a la vista.
+      if (root.switchPending.length > 0) root.idleSwitchTick(idleMs)
+      root.lockAuto(Core.idleDue(root.openFolders, root.eff, idleMs), "idle")
+    }
+  }
+  function idleSwitchTick(idleMs) {
+    var ws = Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : -1
+    var r = Core.switchDue(switchPending, idleMs, ws)
+    switchPending = r.plan
+    if (r.target > 0)
+      Quickshell.execDetached(["hyprctl", "dispatch", 'hl.dsp.focus({ workspace = "' + r.target + '" })'])
   }
 
   // ---------------------------------------------------------------- ⚙ completo (B7)
@@ -688,7 +714,7 @@ Item {
 
   // ---------------------------------------------------------------- modo visible (M6)
   // bin/visiblewatch.py vigila las carpetas VISIBLES bloqueadas (lee el registro él mismo) y
-  // escribe «open <id> <address>» cuando Nautilus entra en una. Aquí solo llegan ids.
+  // escribe «open <id> <address>» cuando Files (Nautilus o Folio) entra en una. Aquí solo llegan ids.
   readonly property string watchPath: String(Qt.resolvedUrl("bin/visiblewatch.py")).replace(/^file:\/\//, "")
   property string lastVisibleRequest: ""
   signal visibleRequested(string id, string address)
@@ -700,7 +726,7 @@ Item {
   property var cardRules: ({})
   property string cardType: "encrypt"
   onVisibleRequested: function(id, address) {
-    // Al montar, gocryptfs abre la carpeta con la ventana de Nautilus aún encima: eso no es
+    // Al montar, gocryptfs abre la carpeta con la ventana de Files aún encima: eso no es
     // otro doble clic. Se ignora la que se está abriendo, la ya abierta y la de la tarjeta.
     if (isOpen(id) || busyId === id || cardId === id || (windowOpen && cardId === "")) return
     helper(["info", id], "", function(r) {
@@ -790,6 +816,7 @@ Item {
         gateOpen: root.gateOpen,
         listed: root.folders.length,
         idleTargets: root.idleTargets,
+        switchPending: root.switchPending.length,
         idleSince: root.idleSince,
         lastAutoLock: root.lastAutoLock,
         screenWatch: root.screenWatch,

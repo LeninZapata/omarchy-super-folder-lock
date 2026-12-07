@@ -13,6 +13,9 @@ Con --open (desbloquear con «Mostrar la carpeta»), además la abre en Files, p
 ventana la estaba mostrando ya: si no, quedaban dos iguales, la refrescada y la nueva (2026-11-28).
 Eso lo dice Files por D-Bus (la ruta exacta, no el título); si no responde, se abre como antes.
 
+Esto es para Nautilus. Folio (el Files de Omarchy 4.6) no atiende un F5 sin foco ni dice su ruta
+por D-Bus: a sus ventanas las recarga folderlock.py con bin/folio.py.
+
 Uso: python3 -I filesrefresh.py [--open] <ruta>      (lo lanzan Service.qml y folderlock.py)
 """
 import os

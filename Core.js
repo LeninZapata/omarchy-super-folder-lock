@@ -53,6 +53,36 @@ function idleDue(open, eff, idleMs) {
   return ids.sort()
 }
 
+// Sin actividad, pasar a otro workspace (2026-12-07). Al empezar la inactividad se apunta qué
+// toca, de las abiertas con la regla: [{ws, ms, target}] (ws = donde se abrió, ms = plazo), de
+// menor a mayor. Se apunta al empezar y no al cumplirse porque la de inactividad puede haberla
+// bloqueado antes, y lo que ella abrió sigue en pantalla. Sin nombres ni rutas.
+function switchPlan(open, eff) {
+  var plan = []
+  for (var id in open) {
+    var o = open[id]
+    var e = eff(o && o.rules)
+    if (o && o.workspaceId > 0 && e.idleSwitch && e.idleSwitchWorkspace !== o.workspaceId)
+      plan.push({ ws: o.workspaceId, ms: e.idleSwitchSeconds * 1000, target: e.idleSwitchWorkspace })
+  }
+  return plan.sort(function(a, b) { return a.ms - b.ms || a.ws - b.ws })
+}
+
+// Llevamos `idleMs` quietos en el workspace `activeWs`. Lo cumplido sale del plan (una vez por
+// cada rato quieto); se cambia solo si se está en el workspace de esa carpeta. target = 0: nada.
+function switchDue(plan, idleMs, activeWs) {
+  var rest = []
+  var target = 0
+  var ws = activeWs
+  for (var i = 0; i < plan.length; i++) {
+    var p = plan[i]
+    if (idleMs < p.ms) { rest.push(p); continue }
+    // Varias a la vez: la primera saca de su workspace; la siguiente se mira desde el nuevo.
+    if (p.ws === ws && p.target !== ws) { target = p.target; ws = p.target }
+  }
+  return { target: target, plan: rest }
+}
+
 // Se bloqueó la pantalla: las abiertas con screenLock.
 function lockOnScreen(open, eff) {
   var ids = []
@@ -98,4 +128,4 @@ function gateExpired(lastActivityMs, nowMs, timeoutSec) {
   return lastActivityMs > 0 && nowMs - lastActivityMs >= timeoutSec * 1000
 }
 
-if (typeof module !== "undefined") module.exports = { closeIn: closeIn, maxOpenDue: maxOpenDue, anyMaxOpen: anyMaxOpen, gateExpired: gateExpired, faillockInfo: faillockInfo, lockOnWorkspace: lockOnWorkspace, idleTargets: idleTargets, idleDue: idleDue, lockOnScreen: lockOnScreen }
+if (typeof module !== "undefined") module.exports = { closeIn: closeIn, maxOpenDue: maxOpenDue, anyMaxOpen: anyMaxOpen, gateExpired: gateExpired, faillockInfo: faillockInfo, lockOnWorkspace: lockOnWorkspace, idleTargets: idleTargets, idleDue: idleDue, lockOnScreen: lockOnScreen, switchPlan: switchPlan, switchDue: switchDue }

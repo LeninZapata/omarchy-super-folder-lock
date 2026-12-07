@@ -41,7 +41,9 @@ QUIET_SECONDS = 3.0
 INSIDE_POLL_SECONDS = 1.0
 # Tras bloquearse, lo que tarda Nautilus en releer la carpeta ya vacía (y volver a vigilarla).
 RELOAD_SECONDS = 5.0
-FILE_MANAGERS = ("org.gnome.nautilus", "nautilus")
+# Nautilus y Folio (el Files de Omarchy desde la 4.6): los dos vigilan con inotify la carpeta
+# que muestran y toman su nombre como título. Folio no dice su ruta por D-Bus (bin/folio.py).
+FILE_MANAGERS = ("org.gnome.nautilus", "nautilus", "folio")
 
 
 def hyprctl_clients():

@@ -29,6 +29,8 @@ class Sandbox:
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("XDG_")}
         # Files de verdad no se consulta: ninguna ruta (el F5 a subcarpetas tiene su prueba).
         self.env["SFL_BUSCTL"] = shutil.which("true")
+        # Ni ventanas de verdad (Folio se recargaría o se cerraría): hyprctl no responde nada.
+        self.env["SFL_HYPRCTL"] = shutil.which("true")
         self.env.update(HOME=self.home, XDG_RUNTIME_DIR=self.run,
                         XDG_CACHE_HOME=os.path.join(self.home, ".cache"),
                         XDG_DATA_HOME=os.path.join(self.home, ".local", "share"),
@@ -195,7 +197,8 @@ class HelperTest(unittest.TestCase):
 
     def test_init_creates_hidden_folder_and_recovery_key(self):
         os.makedirs(os.path.join(self.sb.home, "Fotos"))
-        r = self.init("Fotos/Viaje", rules={"idleLock": "on", "idleSeconds": 120, "bogus": 1, "workspaceLock": "maybe"})
+        r = self.init("Fotos/Viaje", rules={"idleLock": "on", "idleSeconds": 120, "bogus": 1, "workspaceLock": "maybe",
+                                               "idleSwitch": "on", "idleSwitchSeconds": 300, "idleSwitchWorkspace": 11})
         self.assertTrue(r["ok"], r)
         fid, path = r["data"]["id"], r["data"]["path"]
         self.assertRegex(r["data"]["recoveryKey"], r"^([0-9a-f]{8}-){7}[0-9a-f]{8}$")
@@ -204,6 +207,8 @@ class HelperTest(unittest.TestCase):
         folder = self.sb.helper("list")["data"]["folders"][0]
         self.assertEqual((folder["idleLock"], folder["idleSeconds"], folder["workspaceLock"]), ("on", 120, "inherit"))
         self.assertNotIn("bogus", folder)
+        # sin actividad → otro workspace: se guarda; un workspace fuera de 1…10 queda en el general
+        self.assertEqual((folder["idleSwitch"], folder["idleSwitchSeconds"], folder["idleSwitchWorkspace"]), ("on", 300, None))
         self.assertNotIn(KEY, json.dumps(r))
         # permisos: carpeta de datos 700, registro 600
         self.assertEqual(os.stat(self.sb.data).st_mode & 0o777, 0o700)

@@ -72,11 +72,14 @@ While locked, a folder of either type can be **Not shown** (it disappears from i
   - when you leave the workspace where you opened it;
   - when the screen locks;
   - after a maximum time open (off by default), with a button to postpone it 15 minutes.
+- **It can switch workspace when you step away** (off by default). After some time without keyboard or
+  mouse (5 minutes, 1 min – 2 h), if you are on the workspace where you opened the folder, it switches to
+  the workspace you choose (1 by default), even if the folder already locked in that time.
 - **It tells you what is using a folder.** Locking by hand first lists the programs with its files open.
 - **It can close what was opened from it** (off by default). Some time after a folder locks (30 minutes,
   1 min – 24 h), the windows that had its files close as if you clicked ×; if one is still there 5 seconds
   later, its program is ended. Files, and programs with other windows open, are never forced.
-- **Double-click to open.** A *Shown, empty* folder opened in Files (Nautilus) brings up a small card
+- **Double-click to open.** A *Shown, empty* folder opened in Files brings up a small card
   asking for its password.
 - **Works on external disks.** A folder on a connected disk stays on that disk.
 - **Nothing is deleted.** *Remove protection* puts the files back in a normal folder: *Hide* moves the
@@ -96,7 +99,9 @@ While locked, a folder of either type can be **Not shown** (it disappears from i
 - It writes one launcher entry, and its own folders (see [Data](#data)).
 - When a folder locks, it removes that folder's entries from the thumbnail cache and from `recently-used.xbel`. Nothing else in them changes.
 - It reads `/proc` for your own processes: which ones use a folder, and which folder Files is showing.
-- After unlocking or locking, it sends F5 to the Files windows showing that folder or one of its subfolders, so they reload. It asks Files over D-Bus which folder each window shows (read only; Files is never started for it).
+- After unlocking or locking, it makes the Files windows showing that folder or one of its subfolders reload:
+  - **Files (Folio, Omarchy 4.6 and newer)**: it finds which folders Files is watching in `/proc`, then applies a `chmod` that keeps the same permissions, which Files notices. Nothing else changes, not even the dates. A window that can no longer notice (an *Encrypt* folder that was unmounted, or the empty folder of a *Shown* one) is closed and reopened on the same workspace, without taking the focus.
+  - **Nautilus**: it sends F5 to those windows, and asks Nautilus over D-Bus which folder each window shows (read only; it is never started for it).
 - Only with *Close what it opened* on: it closes those windows through Hyprland and, if one stays, sends
   `SIGTERM` (then `SIGKILL`) to that program alone, after checking it is still the same process.
 - While a folder or its window is open, it asks Omarchy every 2 seconds whether the screen is locked.
@@ -132,7 +137,7 @@ listed under [Data](#data) while a folder is still locked: your files are in the
 ### Requirements
 
 Omarchy 4.5 or newer with Hyprland 0.56 (Lua config) and `python3`. *Encrypt* also needs `gocryptfs`.
-Double-click to open works with Files (Nautilus).
+Double-click to open works with Files: Folio (Omarchy 4.6 and newer) and Nautilus.
 
 ## First folder
 
@@ -156,6 +161,7 @@ The rules apply to every folder left on **Default**:
 | No keyboard or mouse for | On, 10 min | 1 min – 2 h |
 | Maximum time open | Off | 5 min – 24 h |
 | Close what it opened, after | Off, 30 min | 1 min – 24 h, counted from the moment it locks |
+| Switch workspace after | Off, 5 min, to ws 1 | 1 min – 2 h without keyboard or mouse; workspaces 1 – 10; only from the folder's workspace |
 | Leaving its workspace | On | |
 | Screen locked | On | |
 | Show the folder after unlocking it | On | off: it unlocks, and the window stays open; on, a Files window already showing it is refreshed instead of opening another |

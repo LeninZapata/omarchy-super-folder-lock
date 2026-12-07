@@ -2,6 +2,12 @@
 
 > What changed, by version (newest first; the last 10 are kept).
 
+## 0.2.5 - 2026-12-07 18:09
+---
+- [feature] New rule "Switch workspace after" (off by default, 5 min, to workspace 1): after some time without keyboard or mouse, if you are on the workspace where a folder was opened, Omarchy switches to the workspace you choose, even if the folder already locked in that time
+- [fix] Works with Omarchy 4.6's new Files (Folio): its windows reload when a folder locks or unlocks (also in a subfolder, and with the window unfocused or on another workspace), double-click to open a *Shown, empty* folder works again, and "Show the folder after unlocking it" no longer opens a second window when one already shows it
+- [update] Idle times go up one minute at a time up to 10 min, then in 5-minute steps up to 2 h (before, 4 or 7 min could not be set)
+
 ## 0.2.4 - 2026-12-01 15:12
 ---
 - [update] A rule left on "Default" says what the default is, next to its buttons (for example "Default: Yes · 10 min")

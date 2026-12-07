@@ -26,7 +26,7 @@ Item {
   readonly property string pathProblem: pathState.indexOf("error:") === 0 ? errText(pathState.slice(6))
     : kind === "encrypt" && pathState === "full" ? t("form.encryptFull")
     : kind === "hide" && !canHide && pathState !== "" && pathState !== "checking" ? t("error.hide.otherDisk") : ""
-  property var rules: ({ idleLock: "inherit", idleSeconds: null, workspaceLock: "inherit", screenLock: "inherit", openInFileManager: "inherit", maxOpenLock: "inherit", maxOpenSeconds: null, closeApps: "inherit", closeAppsSeconds: null })
+  property var rules: ({ idleLock: "inherit", idleSeconds: null, workspaceLock: "inherit", screenLock: "inherit", openInFileManager: "inherit", maxOpenLock: "inherit", maxOpenSeconds: null, closeApps: "inherit", closeAppsSeconds: null, idleSwitch: "inherit", idleSwitchSeconds: null, idleSwitchWorkspace: null })
   property string error: ""
   property bool busy: false
   // Editar (M4.T6): solo nombre y reglas; la ruta y la clave no se tocan aquí.
@@ -35,7 +35,8 @@ Item {
   // Volver a agregar una bóveda sin registrar (B6): ruta, nombre, modo, reglas y UNA clave.
   property bool readding: false
 
-  readonly property var idleSteps: [60, 120, 300, 600, 900, 1200, 1800, 2700, 3600, 5400, 7200]
+  // Minuto a minuto hasta 10 min y luego de 5 en 5 hasta 2 h (Lenin, 2026-12-07: quería 4 min).
+  readonly property var idleSteps: [60, 120, 180, 240, 300, 360, 420, 480, 540, 600, 900, 1200, 1500, 1800, 2100, 2400, 2700, 3000, 3300, 3600, 3900, 4200, 4500, 4800, 5100, 5400, 5700, 6000, 6300, 6600, 6900, 7200]
   readonly property var maxSteps: [300, 600, 900, 1800, 2700, 3600, 5400, 7200, 10800, 14400, 28800, 43200, 86400]
   function stepMax(dir) {
     var cur = rules.maxOpenSeconds || defs.maxOpenSeconds || 3600
@@ -50,6 +51,17 @@ Item {
     if (i === -1) i = 4
     setRule("closeAppsSeconds", closeSteps[Math.max(0, Math.min(closeSteps.length - 1, i + dir))])
   }
+  // Sin actividad → otro workspace (2026-12-07): plazos como la inactividad; workspaces 1…10.
+  function stepSwitch(dir) {
+    var cur = rules.idleSwitchSeconds || defs.idleSwitchSeconds || 300
+    var i = idleSteps.indexOf(cur)
+    if (i === -1) { i = 0; while (i < idleSteps.length - 1 && idleSteps[i] < cur) i++ }
+    setRule("idleSwitchSeconds", idleSteps[Math.max(0, Math.min(idleSteps.length - 1, i + dir))])
+  }
+  function stepSwitchWs(dir) {
+    var cur = rules.idleSwitchWorkspace || defs.idleSwitchWorkspace || 1
+    setRule("idleSwitchWorkspace", Math.max(1, Math.min(10, cur + dir)))
+  }
   function fmtMin(sec) { return sec >= 3600 && sec % 3600 === 0 ? t("form.hours").arg(sec / 3600) : t("form.minutes").arg(Math.round(sec / 60)) }
 
   function t(k) { return win ? win.t(k) : k }
@@ -59,6 +71,7 @@ Item {
   function defaultText(ruleKey, secKey) {
     var on = defs[ruleKey] === "on"
     return t(on ? "rule.on" : "rule.off") + (on && secKey && defs[secKey] ? " · " + fmtMin(defs[secKey]) : "")
+      + (on && ruleKey === "idleSwitch" && defs.idleSwitchWorkspace ? " · " + t("form.toWorkspace").arg(defs.idleSwitchWorkspace) : "")
   }
 
   function loadEdit(f) {
@@ -71,7 +84,9 @@ Item {
     rules = ({ idleLock: f.idleLock || "inherit", idleSeconds: f.idleSeconds || null, workspaceLock: f.workspaceLock || "inherit",
                screenLock: f.screenLock || "inherit", openInFileManager: f.openInFileManager || "inherit",
                maxOpenLock: f.maxOpenLock || "inherit", maxOpenSeconds: f.maxOpenSeconds || null,
-               closeApps: f.closeApps || "inherit", closeAppsSeconds: f.closeAppsSeconds || null })
+               closeApps: f.closeApps || "inherit", closeAppsSeconds: f.closeAppsSeconds || null,
+               idleSwitch: f.idleSwitch || "inherit", idleSwitchSeconds: f.idleSwitchSeconds || null,
+               idleSwitchWorkspace: f.idleSwitchWorkspace || null })
     Qt.callLater(function() { nameField.forceActiveFocus() })
   }
 
@@ -91,7 +106,7 @@ Item {
     mode = "hidden"
     kind = "hide"
     canHide = true
-    rules = ({ idleLock: "inherit", idleSeconds: null, workspaceLock: "inherit", screenLock: "inherit", openInFileManager: "inherit", maxOpenLock: "inherit", maxOpenSeconds: null, closeApps: "inherit", closeAppsSeconds: null })
+    rules = ({ idleLock: "inherit", idleSeconds: null, workspaceLock: "inherit", screenLock: "inherit", openInFileManager: "inherit", maxOpenLock: "inherit", maxOpenSeconds: null, closeApps: "inherit", closeAppsSeconds: null, idleSwitch: "inherit", idleSwitchSeconds: null, idleSwitchWorkspace: null })
     error = ""
     busy = false
     pathField.text = "~/"
@@ -143,7 +158,7 @@ Item {
   function stepIdle(dir) {
     var cur = rules.idleSeconds || defs.idleSeconds || 600
     var i = idleSteps.indexOf(cur)
-    if (i === -1) i = 3
+    if (i === -1) { i = 0; while (i < idleSteps.length - 1 && idleSteps[i] < cur) i++ }
     setRule("idleSeconds", idleSteps[Math.max(0, Math.min(idleSteps.length - 1, i + dir))])
   }
 
@@ -460,6 +475,54 @@ Item {
     }
     RuleRow { ruleKey: "workspaceLock"; label: form.t("rule.workspace") }
     RuleRow { ruleKey: "screenLock"; label: form.t("rule.screen") }
+
+    // Sin actividad, pasar a otro workspace (2026-12-07). No bloquea: va en su propio grupo.
+    Rectangle { width: parent.width; height: Style.normalBorderWidth; color: form.win.lineColor }
+    Text {
+      textFormat: Text.PlainText
+      text: form.t("form.whenIdle")
+      color: form.win.mutedFg
+      font.family: form.win.fontFamily
+      font.pixelSize: Style.font.caption
+    }
+    Row {
+      spacing: Style.space(12)
+      RuleRow { ruleKey: "idleSwitch"; secKey: "idleSwitchSeconds"; label: form.t("rule.idleSwitch") }
+      Row {
+        spacing: Style.space(4)
+        visible: form.rules.idleSwitch === "on"
+        anchors.verticalCenter: parent.verticalCenter
+        Button { text: "−"; bordered: true; fontFamily: form.win.fontFamily; onClicked: form.stepSwitch(-1) }
+        Text {
+          anchors.verticalCenter: parent.verticalCenter
+          width: Style.space(64)
+          horizontalAlignment: Text.AlignHCenter
+          textFormat: Text.PlainText
+          text: form.fmtMin(form.rules.idleSwitchSeconds || form.defs.idleSwitchSeconds || 300)
+          color: form.win.fg
+          font.family: form.win.fontFamily
+          font.pixelSize: Style.font.body
+        }
+        Button { text: "+"; bordered: true; fontFamily: form.win.fontFamily; onClicked: form.stepSwitch(1) }
+      }
+      Row {
+        spacing: Style.space(4)
+        visible: form.rules.idleSwitch === "on"
+        anchors.verticalCenter: parent.verticalCenter
+        Button { text: "−"; bordered: true; fontFamily: form.win.fontFamily; onClicked: form.stepSwitchWs(-1) }
+        Text {
+          anchors.verticalCenter: parent.verticalCenter
+          width: Style.space(64)
+          horizontalAlignment: Text.AlignHCenter
+          textFormat: Text.PlainText
+          text: form.t("form.toWorkspace").arg(form.rules.idleSwitchWorkspace || form.defs.idleSwitchWorkspace || 1)
+          color: form.win.fg
+          font.family: form.win.fontFamily
+          font.pixelSize: Style.font.body
+        }
+        Button { text: "+"; bordered: true; fontFamily: form.win.fontFamily; onClicked: form.stepSwitchWs(1) }
+      }
+    }
 
     // No tiene que ver con bloquear: va en su propio grupo.
     // Después de bloquearse: cerrar lo que se abrió desde ella (2026-11-27).

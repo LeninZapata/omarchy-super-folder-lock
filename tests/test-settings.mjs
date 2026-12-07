@@ -23,7 +23,7 @@ assert.equal(s.junk, undefined);
 // regla efectiva: inherit → defecto; on/off propios mandan
 const d = S.defaults();
 let e = S.effective(d, { idleLock: "inherit", idleSeconds: null, workspaceLock: "off" });
-assert.deepEqual(plain(e), { idleLock: true, workspaceLock: false, screenLock: true, openInFileManager: true, maxOpenLock: false, closeApps: false, idleSeconds: 600, maxOpenSeconds: 3600, closeAppsSeconds: 1800 });
+assert.deepEqual(plain(e), { idleLock: true, workspaceLock: false, screenLock: true, openInFileManager: true, maxOpenLock: false, closeApps: false, idleSwitch: false, idleSeconds: 600, maxOpenSeconds: 3600, closeAppsSeconds: 1800, idleSwitchSeconds: 300, idleSwitchWorkspace: 1 });
 e = S.effective(S.withDefault(d, "idleLock", "off"), { idleLock: "on", idleSeconds: 120 });
 assert.equal(e.idleLock, true); assert.equal(e.idleSeconds, 120);
 assert.equal(S.effective(S.withDefault(d, "idleLock", "off"), {}).idleLock, false);
@@ -76,4 +76,32 @@ assert.equal(k.openShortcut, "SUPER + CTRL + K");
 assert.equal(S.normalize({ openShortcut: "SUPER + K; rm -rf" }).openShortcut, "");
 assert.equal(S.withDefault(d, "notifyAutoLock", true).notifyAutoLock, true);
 assert.equal(S.withDefault(d, "openShortcut", "SUPER + ALT + L").openShortcut, "SUPER + ALT + L");
+// sin actividad → otro workspace (2026-12-07): apagada, 5 min, al 1; rangos 60…7200 s y 1…10
+assert.equal(d.defaults.idleSwitch, "off"); assert.equal(d.defaults.idleSwitchSeconds, 300); assert.equal(d.defaults.idleSwitchWorkspace, 1);
+e = S.effective(d, { idleSwitch: "on", idleSwitchSeconds: 600, idleSwitchWorkspace: 4 });
+assert.deepEqual([e.idleSwitch, e.idleSwitchSeconds, e.idleSwitchWorkspace], [true, 600, 4]);
+e = S.effective(d, { idleSwitch: "on", idleSwitchSeconds: 30, idleSwitchWorkspace: 11 });
+assert.deepEqual([e.idleSwitchSeconds, e.idleSwitchWorkspace], [300, 1]);   // fuera de rango → defecto
+assert.equal(S.normalize({ defaults: { idleSwitch: "on", idleSwitchWorkspace: 0, idleSwitchSeconds: 7200 } }).defaults.idleSwitchWorkspace, 1);
+assert.equal(S.withDefault(d, "idleSwitchWorkspace", 9).defaults.idleSwitchWorkspace, 9);
+assert.equal(S.effective(S.withDefault(d, "idleSwitch", "on"), {}).idleSwitch, true);
+
+const effOf = (rules) => S.effective(d, rules);
+const openSw = {
+  a: { workspaceId: 3, rules: { idleSwitch: "on", idleSwitchSeconds: 600, idleSwitchWorkspace: 1 } },
+  b: { workspaceId: 5, rules: { idleSwitch: "on", idleSwitchSeconds: 120, idleSwitchWorkspace: 2 } },
+  c: { workspaceId: 3, rules: { idleSwitch: "off" } },
+  d: { workspaceId: 1, rules: { idleSwitch: "on", idleSwitchWorkspace: 1 } },   // ya está en el destino
+};
+let plan = C.switchPlan(openSw, effOf);
+assert.deepEqual(plain(plan), [{ ws: 5, ms: 120000, target: 2 }, { ws: 3, ms: 600000, target: 1 }]);
+let rs = C.switchDue(plan, 60000, 3);                 // aún nada
+assert.equal(rs.target, 0); assert.equal(rs.plan.length, 2);
+rs = C.switchDue(plan, 130000, 3);                    // cumple la del 5, pero estamos en el 3: se descarta
+assert.equal(rs.target, 0); assert.deepEqual(plain(rs.plan), [{ ws: 3, ms: 600000, target: 1 }]);
+rs = C.switchDue(rs.plan, 600000, 3);                  // cumple la del 3 estando en el 3 → al 1
+assert.equal(rs.target, 1); assert.equal(rs.plan.length, 0);
+rs = C.switchDue([{ ws: 3, ms: 1000, target: 5 }, { ws: 5, ms: 1000, target: 7 }], 5000, 3);
+assert.equal(rs.target, 7);                           // encadenadas: del 3 al 5 y del 5 al 7
+assert.equal(C.switchPlan({}, effOf).length, 0);
 console.log('settings ok');

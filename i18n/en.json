@@ -165,5 +165,8 @@
   "settings.windowCaption": "THIS WINDOW",
   "form.afterLock": "AFTER LOCKING",
   "rule.closeApps": "Close what it opened, after",
-  "rule.defaultIs": "Default: %1"
+  "rule.defaultIs": "Default: %1",
+  "form.whenIdle": "WHEN IDLE",
+  "rule.idleSwitch": "Switch workspace after",
+  "form.toWorkspace": "to ws %1"
 }

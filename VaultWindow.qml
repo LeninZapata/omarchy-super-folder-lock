@@ -40,7 +40,7 @@ FloatingWindow {
   color: bg
   // La puerta es pequeña; el listado y los formularios, más grandes.
   implicitWidth: gated || carded ? 560 : 808
-  implicitHeight: gated || carded ? 500 : 762
+  implicitHeight: gated || carded ? 500 : 846
 
   function t(key) { return strings ? strings.t(key) : key }
   function isOpen(id) { return service ? service.isOpen(id) : false }
@@ -136,9 +136,10 @@ FloatingWindow {
   readonly property var settings: service ? service.settings : Settings.defaults()
   function setDefault(key, value) { service.saveSettings(Settings.withDefault(settings, key, value)) }
   readonly property var steps: ({
-    idleLock: { key: "idleSeconds", list: [60, 120, 300, 600, 900, 1200, 1800, 2700, 3600, 5400, 7200] },
+    idleLock: { key: "idleSeconds", list: [60, 120, 180, 240, 300, 360, 420, 480, 540, 600, 900, 1200, 1500, 1800, 2100, 2400, 2700, 3000, 3300, 3600, 3900, 4200, 4500, 4800, 5100, 5400, 5700, 6000, 6300, 6600, 6900, 7200] },
     maxOpenLock: { key: "maxOpenSeconds", list: [300, 600, 900, 1800, 2700, 3600, 5400, 7200, 10800, 14400, 28800, 43200, 86400] },
     closeApps: { key: "closeAppsSeconds", list: [60, 300, 600, 900, 1800, 2700, 3600, 7200, 14400, 28800, 86400] },
+    idleSwitch: { key: "idleSwitchSeconds", list: [60, 120, 180, 240, 300, 360, 420, 480, 540, 600, 900, 1200, 1500, 1800, 2100, 2400, 2700, 3000, 3300, 3600, 3900, 4200, 4500, 4800, 5100, 5400, 5700, 6000, 6300, 6600, 6900, 7200] },
     gateTimeoutSeconds: { key: "gateTimeoutSeconds", list: [30, 60, 120, 300, 600, 1800, 3600] }
   })
   function stepSetting(which, dir) {
@@ -147,6 +148,9 @@ FloatingWindow {
     var i = st.list.indexOf(cur)
     if (i === -1) i = Math.floor(st.list.length / 2)
     setDefault(st.key, st.list[Math.max(0, Math.min(st.list.length - 1, i + dir))])
+  }
+  function stepSwitchWs(dir) {
+    setDefault("idleSwitchWorkspace", Math.max(1, Math.min(10, (settings.defaults.idleSwitchWorkspace || 1) + dir)))
   }
   function fmtSec(sec) {
     if (sec < 60) return sec + " s"
@@ -544,6 +548,7 @@ FloatingWindow {
               { key: "maxOpenLock", label: "rule.maxOpen" },
               { key: "workspaceLock", label: "rule.workspace" },
               { key: "screenLock", label: "rule.screen" },
+              { key: "idleSwitch", label: "rule.idleSwitch", caption: "form.whenIdle" },
               { key: "closeApps", label: "rule.closeApps", caption: "form.afterLock" },
               { key: "openInFileManager", label: "rule.openFm", caption: "form.whenOpening" }
             ]
@@ -582,7 +587,7 @@ FloatingWindow {
                 onClicked: win.setDefault(modelData.key, modelData.top ? true : "on")
               }
               Row {
-                visible: (modelData.key === "idleLock" || modelData.key === "maxOpenLock" || modelData.key === "closeApps") && parent.on
+                visible: !!win.steps[modelData.key] && parent.on
                 spacing: Style.space(4)
                 anchors.verticalCenter: parent.verticalCenter
                 Button { text: "−"; bordered: true; fontFamily: win.fontFamily; onClicked: win.stepSetting(modelData.key, -1) }
@@ -597,6 +602,23 @@ FloatingWindow {
                   font.pixelSize: Style.font.body
                 }
                 Button { text: "+"; bordered: true; fontFamily: win.fontFamily; onClicked: win.stepSetting(modelData.key, 1) }
+              }
+              Row {
+                visible: modelData.key === "idleSwitch" && parent.on
+                spacing: Style.space(4)
+                anchors.verticalCenter: parent.verticalCenter
+                Button { text: "−"; bordered: true; fontFamily: win.fontFamily; onClicked: win.stepSwitchWs(-1) }
+                Text {
+                  anchors.verticalCenter: parent.verticalCenter
+                  width: Style.space(64)
+                  horizontalAlignment: Text.AlignHCenter
+                  textFormat: Text.PlainText
+                  text: win.t("form.toWorkspace").arg(win.settings.defaults.idleSwitchWorkspace || 1)
+                  color: win.fg
+                  font.family: win.fontFamily
+                  font.pixelSize: Style.font.body
+                }
+                Button { text: "+"; bordered: true; fontFamily: win.fontFamily; onClicked: win.stepSwitchWs(1) }
               }
              }
             }

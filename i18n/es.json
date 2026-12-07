@@ -165,5 +165,8 @@
   "settings.windowCaption": "ESTA VENTANA",
   "form.afterLock": "DESPUÉS DE BLOQUEAR",
   "rule.closeApps": "Cerrar lo abierto de ella, a los",
-  "rule.defaultIs": "General: %1"
+  "rule.defaultIs": "General: %1",
+  "form.whenIdle": "SIN ACTIVIDAD",
+  "rule.idleSwitch": "Cambiar de workspace a los",
+  "form.toWorkspace": "al ws %1"
 }
