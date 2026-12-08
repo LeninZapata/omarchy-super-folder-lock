@@ -112,6 +112,39 @@ class FolioTest(unittest.TestCase):
         self.assertEqual([w["title"] for w in folio.watchers(sub)], ["v"])
         self.assertEqual(folio.watchers(root), [])               # «v» no se llama «Diario»
 
+    def test_links_are_not_followed(self):
+        """El chmod va a la carpeta vigilada, nunca a lo que apunte un enlace (revisión de #16080)."""
+        self.setup_windows()
+        root = self.mk("Diario")
+        outside = self.mk("Otra")
+        os.symlink(outside, os.path.join(root, "enlace"))
+        self.fake_folio(outside)                                 # Folio vigila la de fuera
+        before = os.stat(outside).st_ctime_ns
+        time.sleep(0.02)
+        self.assertEqual(folio.watched_dirs(root), {})           # el enlace no se recorre
+        self.assertEqual(folio.reload(root), 0)
+        self.assertFalse(folio.touch(os.path.join(root, "enlace")))
+        self.assertEqual(os.stat(outside).st_ctime_ns, before)   # ni un chmod
+        self.assertEqual(self.attribs(), [])
+
+    def test_several_windows_in_one_process(self):
+        """Dos ventanas de un mismo Folio que se llaman igual: no se sabe cuál muestra la carpeta,
+        así que se recarga pero no se cierra ni se reabre ninguna."""
+        self.setup_windows()
+        root = self.mk("Diario")
+        docs = self.mk("Diario/docs")
+        win = self.fake_folio(docs)
+        twin = dict(win, address="0x1ff")                        # otra «docs», de otro sitio
+        self.windows.append(twin)
+        self.set_windows(self.windows)
+        self.assertEqual(sorted(folio.watched_dirs(root)), [docs])
+        self.assertEqual(folio.reload(root), 0)                  # no se cuenta…
+        self.assertEqual(self.attribs(), [0])                    # …pero relee
+        self.assertEqual(folio.watchers(docs), [])
+        file = os.path.join(self.sb.run, "folio-x.json")
+        folio.note(file, root)
+        self.assertEqual(folio.noted(file), [])                  # al montar no se reabre nada
+
     def test_no_windows_no_walk(self):
         self.setup_windows()
         self.assertEqual(folio.watched_dirs(self.mk("Diario")), {})

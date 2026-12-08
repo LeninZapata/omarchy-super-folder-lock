@@ -8,8 +8,12 @@ la ventana activa, y tampoco dice por D-Bus qué carpeta muestra cada ventana (c
 cambia, vuelve a leer la RUTA. De ahí sale todo:
 - Recargar = chmod con el mismo modo a la carpeta que vigila (IN_ATTRIB). No cambia nada más,
   tampoco las fechas. Folio relee la ruta y enseña lo que hay: vacía, «ya no existe» o los archivos.
+  El chmod va al inodo vigilado y a nada más: cada carpeta se abre sin seguir enlaces, desde la
+  de arriba ya abierta, se comprueba que es ese inodo y se le hace fchmod (revisión de #16080).
 - Qué muestra cada ventana: su proceso vigila ese inodo (/proc/<pid>/fdinfo, sin preguntarle
-  nada a Folio) y su título es el nombre de esa carpeta.
+  nada a Folio) y su título es el nombre de esa carpeta. Un proceso de Folio puede tener varias
+  ventanas (Ctrl+N) y el kernel no dice de cuál es cada inodo: entonces dos carpetas con el mismo
+  nombre confundirían el título, así que solo cuenta la ventana que está sola en su proceso.
 - Cuando ya no vigila nada no hay recarga posible. Pasa en dos casos, y entonces la ventana se
   cierra y se vuelve a abrir en la carpeta, en su workspace y sin quitar el foco:
   · cifrada: al desmontar, Folio recibe IN_UNMOUNT, relee (queda vacía) y deja de vigilar; al
@@ -27,11 +31,15 @@ import shlex
 import shutil
 import stat
 import subprocess
+from collections import Counter
 
 CLASS = "folio"
 IN_DELETE_SELF, IN_ONLYDIR, IN_DONT_FOLLOW = 0x400, 0x01000000, 0x02000000
 # Lo más que se mira dentro de una carpeta buscando las subcarpetas que muestra Folio.
 WALK_LIMIT = 20000
+WALK_DEPTH = 200
+# Una carpeta, nunca un enlace (O_NOFOLLOW) ni otra cosa (O_DIRECTORY).
+DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 
 
 def hypr(*args):
@@ -81,92 +89,152 @@ def watched(pid):
 _libc = None
 
 
-def identity(path):
-    """(inodo, disco) de una carpeta tal como los escribe el kernel en fdinfo. El disco de `stat`
-    no sirve: en btrfs no es el de fdinfo. Se vigila un instante para leerlo."""
+def open_dir(name, dir_fd=None):
+    try:
+        return os.open(name, DIR_FLAGS, dir_fd=dir_fd)
+    except OSError:
+        return None
+
+
+def _identity_fd(fd):
+    """(inodo, disco) de una carpeta ya abierta tal como los escribe el kernel en fdinfo. El disco
+    de `stat` no sirve: en btrfs no es el de fdinfo. Se vigila un instante para leerlo."""
     global _libc
     if _libc is None:
         _libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
-    fd = _libc.inotify_init1(os.O_CLOEXEC)
-    if fd < 0:
+    ifd = _libc.inotify_init1(os.O_CLOEXEC)
+    if ifd < 0:
         return None
     try:
-        if _libc.inotify_add_watch(fd, os.fsencode(path), IN_DELETE_SELF | IN_ONLYDIR | IN_DONT_FOLLOW) < 0:
+        # /proc/self/fd/N lleva a lo abierto, no a lo que haya ahora en la ruta.
+        if _libc.inotify_add_watch(ifd, os.fsencode("/proc/self/fd/%d" % fd), IN_DELETE_SELF | IN_ONLYDIR) < 0:
             return None
-        ids = _ids("self", fd)
+        ids = _ids("self", ifd)
         return next(iter(ids)) if len(ids) == 1 else None
     except (OSError, KeyError, ValueError):
         return None
     finally:
+        os.close(ifd)
+
+
+def identity(path):
+    fd = open_dir(path)
+    if fd is None:
+        return None
+    try:
+        return _identity_fd(fd)
+    finally:
         os.close(fd)
 
 
-def watched_dirs(root, wins=None):
-    """{ruta: {pid}} de `root` y sus subcarpetas que vigila algún Folio. Todas, no solo la que da
-    el título: la vista en columnas vigila también las de arriba, y enseñan sus archivos."""
-    wins = windows() if wins is None else wins
-    if not wins:
-        return {}
-    ref = identity(root)
-    if ref is None:
-        return {}
-    want = {}
-    for pid in {w["pid"] for w in wins}:
-        for ino, dev in watched(pid):
-            if dev == ref[1]:
-                want.setdefault(ino, set()).add(pid)
-    if not want:
-        return {}
-    out = {root: want[ref[0]]} if ref[0] in want else {}
+def _fd_touch(fd):
+    """chmod con el mismo modo a lo abierto: Folio lo ve (IN_ATTRIB) y relee la carpeta."""
     try:
-        dev = os.lstat(root).st_dev
-    except OSError:
-        return out
-    stack, seen = [root], 0
-    while stack and seen < WALK_LIMIT:
-        try:
-            it = os.scandir(stack.pop())
-        except OSError:
-            continue
-        with it:
-            for e in it:
-                seen += 1
-                try:
-                    if not e.is_dir(follow_symlinks=False):
-                        continue
-                    st = e.stat(follow_symlinks=False)
-                except OSError:
-                    continue
-                if st.st_dev != dev:
-                    continue
-                if st.st_ino in want:
-                    out[e.path] = want[st.st_ino]
-                stack.append(e.path)
-    return out
-
-
-def touch(path):
-    """chmod con el mismo modo: Folio lo ve (IN_ATTRIB) y relee la carpeta; nada más cambia."""
-    try:
-        os.chmod(path, stat.S_IMODE(os.lstat(path).st_mode))
+        os.fchmod(fd, stat.S_IMODE(os.fstat(fd).st_mode))
         return True
     except OSError:
         return False
 
 
+def _walk(fd, path, dev, hit, budget, depth=0):
+    """Recorre las subcarpetas de la abierta en `fd` abriendo cada una desde ella, sin seguir
+    enlaces ni salir del disco, y llama a hit(fd, ruta, inodo) con la subcarpeta ya abierta."""
+    if depth >= WALK_DEPTH:
+        return
+    names = []
+    try:
+        with os.scandir(fd) as it:
+            for e in it:
+                budget[0] -= 1
+                if budget[0] < 0:
+                    break
+                try:
+                    if e.is_dir(follow_symlinks=False):
+                        names.append(e.name)
+                except OSError:
+                    continue
+    except OSError:
+        return
+    for name in names:
+        child = open_dir(name, dir_fd=fd)
+        if child is None:
+            continue  # ya no está, o ahora es un enlace
+        try:
+            st = os.fstat(child)
+            if st.st_dev != dev:
+                continue
+            hit(child, os.path.join(path, name), st.st_ino)
+            if budget[0] > 0:
+                _walk(child, os.path.join(path, name), dev, hit, budget, depth + 1)
+        except OSError:
+            continue
+        finally:
+            os.close(child)
+
+
+def watched_dirs(root, wins=None, refresh=False):
+    """{ruta: {pid}} de `root` y sus subcarpetas que vigila algún Folio. Todas, no solo la que da
+    el título: la vista en columnas vigila también las de arriba, y enseñan sus archivos.
+    Con refresh=True, además, las recarga: el fchmod va a la carpeta abierta y comprobada, no a su
+    ruta, y solo entra en el resultado la que se recargó."""
+    wins = windows() if wins is None else wins
+    if not wins:
+        return {}
+    top = open_dir(root)
+    if top is None:
+        return {}
+    try:
+        ref = _identity_fd(top)
+        if ref is None:
+            return {}
+        want = {}
+        for pid in {w["pid"] for w in wins}:
+            for ino, dev in watched(pid):
+                if dev == ref[1]:
+                    want.setdefault(ino, set()).add(pid)
+        if not want:
+            return {}
+        out = {}
+
+        def hit(fd, path, ino):
+            if ino in want and (not refresh or _fd_touch(fd)):
+                out[path] = want[ino]
+
+        hit(top, root, ref[0])
+        _walk(top, root, os.fstat(top).st_dev, hit, [WALK_LIMIT])
+        return out
+    except OSError:
+        return {}
+    finally:
+        os.close(top)
+
+
+def touch(path):
+    """Recarga `path` en Folio: se abre sin seguir enlaces y el chmod va a lo abierto."""
+    fd = open_dir(path)
+    if fd is None:
+        return False
+    try:
+        return _fd_touch(fd)
+    finally:
+        os.close(fd)
+
+
 def showing(found, wins):
-    """Las ventanas de esos procesos que se llaman como alguna de esas carpetas."""
+    """Las ventanas que se llaman como alguna de esas carpetas y están solas en su proceso: con
+    varias, no se sabe cuál vigila cada carpeta y otra con el mismo nombre se confundiría."""
+    alone = Counter(w["pid"] for w in wins)
     names = {}
     for path, pids in found.items():
         names.setdefault(os.path.basename(path.rstrip("/")), set()).update(pids)
-    return [w for w in wins if w["pid"] in names.get(w.get("title"), ())]
+    return [w for w in wins if alone[w["pid"]] == 1 and w["pid"] in names.get(w.get("title"), ())]
 
 
 def reload(root, wins=None):
-    """Recarga las ventanas de Folio en `root` o en una subcarpeta. Devuelve cuántas son."""
+    """Recarga las ventanas de Folio en `root` o en una subcarpeta. Devuelve cuántas se sabe que
+    eran (las de un proceso con varias ventanas también se recargan, pero no se cuentan)."""
     wins = windows() if wins is None else wins
-    found = {p: pids for p, pids in watched_dirs(root, wins).items() if touch(p)}
-    return len(showing(found, wins))
+    return len(showing(watched_dirs(root, wins, refresh=True), wins))
 
 
 def watchers(path, wins=None):

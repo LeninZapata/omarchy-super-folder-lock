@@ -2,6 +2,11 @@
 
 > What changed, by version (newest first; the last 10 are kept).
 
+## 0.2.6 - 2026-12-07 19:33
+---
+- [fix] Files (Folio) reload is safer: each folder is opened without following links, checked to be the exact one Files watches, and only then gets the same-permissions `chmod` (`fchmod` on the open folder, never on a path that could be swapped for a link)
+- [fix] A Files window is only closed and reopened when it is clearly the one showing the private folder: if one Files process has several windows (for example after Ctrl+N), they are reloaded but none is closed, so a same-named folder elsewhere can't be mistaken for it
+
 ## 0.2.5 - 2026-12-07 18:09
 ---
 - [feature] New rule "Switch workspace after" (off by default, 5 min, to workspace 1): after some time without keyboard or mouse, if you are on the workspace where a folder was opened, Omarchy switches to the workspace you choose, even if the folder already locked in that time
