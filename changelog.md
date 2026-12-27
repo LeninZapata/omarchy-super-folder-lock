@@ -2,6 +2,10 @@
 
 > What changed, by version (newest first; the last 10 are kept).
 
+## 0.2.7 - 2026-12-26 23:08
+---
+- [fix] Qt 6.12 compatibility: the window and the bar icon's dot take their colors from Omarchy's theme by its full name (`Commons.Color`), so Qt's own new `Color` type can't be picked up instead
+
 ## 0.2.6 - 2026-12-07 19:33
 ---
 - [fix] Files (Folio) reload is safer: each folder is opened without following links, checked to be the exact one Files watches, and only then gets the same-permissions `chmod` (`fchmod` on the open folder, never on a path that could be swapped for a link)

@@ -15,9 +15,9 @@ FloatingWindow {
   property var strings: null
 
   // ------------------------------------------------------------------ tema (piel de SWL)
-  readonly property color bg: Color.menu.background
-  readonly property color fg: Color.menu.text
-  readonly property color accent: Color.accent
+  readonly property color bg: Commons.Color.menu.background
+  readonly property color fg: Commons.Color.menu.text
+  readonly property color accent: Commons.Color.accent
   readonly property color mutedFg: Util.alpha(fg, 0.55)
   readonly property color lineColor: Util.alpha(fg, 0.14)
   readonly property color chipBg: Util.alpha(fg, 0.07)

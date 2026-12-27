@@ -1,5 +1,4 @@
 import QtQuick
-import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
@@ -36,7 +35,7 @@ BarWidget {
     width: 5
     height: 5
     radius: 2.5
-    color: Color.accent
+    color: Commons.Color.accent
     anchors.right: button.right
     anchors.top: button.top
     anchors.rightMargin: 3
